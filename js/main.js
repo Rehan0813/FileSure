@@ -21,6 +21,7 @@ const INITIAL_PAGE_SIZE = 100;
 const PAGE_INCREMENT = 200;
 
 const textarea = document.getElementById('identifier-input');
+const lineGutter = document.getElementById('line-gutter');
 const lineCounter = document.getElementById('line-counter');
 const checkBtn = document.getElementById('check-btn');
 const exampleBtn = document.getElementById('example-btn');
@@ -29,6 +30,7 @@ const copyBtn = document.getElementById('copy-btn');
 const csvBtn = document.getElementById('csv-btn');
 const searchInput = document.getElementById('search-input');
 const filterButtons = Array.from(document.querySelectorAll('.filter-btn'));
+const summaryFilterCards = Array.from(document.querySelectorAll('[data-summary-filter]'));
 const resultsRegion = document.getElementById('results-region');
 const resultsSubtitle = document.getElementById('results-subtitle');
 const paginationBar = document.getElementById('pagination-bar');
@@ -62,6 +64,32 @@ function announce(message) {
 
 function updateLineCounter(count) {
   lineCounter.textContent = `${count.toLocaleString()} non-blank line${count === 1 ? '' : 's'}`;
+}
+
+function syncLineGutter() {
+  if (!lineGutter) return;
+  const lineCount = Math.max(1, textarea.value.split(/\r?\n/).length);
+  const capped = Math.min(lineCount, 5000);
+  const nums = new Array(capped);
+  for (let i = 0; i < capped; i += 1) {
+    nums[i] = String(i + 1);
+  }
+  if (lineCount > 5000) {
+    nums.push('…');
+  }
+  lineGutter.textContent = nums.join('\n');
+  lineGutter.scrollTop = textarea.scrollTop;
+}
+
+function setFilterMode(mode) {
+  state.filterMode = mode;
+  state.visibleLimit = INITIAL_PAGE_SIZE;
+  for (const b of filterButtons) {
+    const active = b.dataset.filter === mode;
+    b.classList.toggle('is-active', active);
+    b.setAttribute('aria-pressed', active ? 'true' : 'false');
+  }
+  updateView();
 }
 
 function setGuideOpen(open) {
@@ -134,6 +162,7 @@ function updateView() {
 }
 
 function runValidation({ resetPage = true } = {}) {
+  syncLineGutter();
   const { results, summary } = validateBatch(textarea.value);
   state.allResults = results;
   state.summary = summary;
@@ -171,7 +200,12 @@ guideCloseBtn.addEventListener('click', () => {
   guideToggleBtn.focus();
 });
 
+textarea.addEventListener('scroll', () => {
+  if (lineGutter) lineGutter.scrollTop = textarea.scrollTop;
+});
+
 textarea.addEventListener('input', () => {
+  syncLineGutter();
   window.clearTimeout(debounceTimer);
   debounceTimer = window.setTimeout(() => runValidation({ resetPage: true }), 140);
 });
@@ -211,14 +245,13 @@ clearBtn.addEventListener('click', () => {
 
 for (const btn of filterButtons) {
   btn.addEventListener('click', () => {
-    state.filterMode = btn.dataset.filter;
-    state.visibleLimit = INITIAL_PAGE_SIZE;
-    for (const b of filterButtons) {
-      const active = b === btn;
-      b.classList.toggle('is-active', active);
-      b.setAttribute('aria-pressed', active ? 'true' : 'false');
-    }
-    updateView();
+    setFilterMode(btn.dataset.filter);
+  });
+}
+
+for (const card of summaryFilterCards) {
+  card.addEventListener('click', () => {
+    setFilterMode(card.dataset.summaryFilter);
   });
 }
 
@@ -280,11 +313,12 @@ copyBtn.addEventListener('click', async () => {
 
   try {
     await navigator.clipboard.writeText(lines.join('\n'));
-    const prev = copyBtn.textContent;
-    copyBtn.textContent = 'Copied!';
+    const labelSpan = copyBtn.querySelector('.btn-label') || copyBtn;
+    const prev = labelSpan.textContent;
+    labelSpan.textContent = 'Copied!';
     announce(`Copied ${filtered.length} rows to clipboard.`);
     window.setTimeout(() => {
-      copyBtn.textContent = prev;
+      labelSpan.textContent = prev;
     }, 1500);
   } catch {
     announce('Clipboard permission denied. Use Download CSV instead.');
@@ -308,4 +342,5 @@ csvBtn.addEventListener('click', () => {
 });
 
 // Initialize empty view on load
+syncLineGutter();
 updateView();
