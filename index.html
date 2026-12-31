@@ -3,254 +3,106 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>CIN &amp; LLPIN Format Checker</title>
-  <meta name="description" content="Client-side format validator and decoder for Indian Corporate Identification Numbers (CIN) and LLP Identification Numbers (LLPIN).">
+  <title>CIN and LLPIN checker</title>
+  <meta name="description" content="Check the format of Indian company (CIN) and LLP (LLPIN) numbers in your browser.">
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
-  <a class="skip-link" href="#main-content">Skip to checker</a>
+  <a class="skip-link" href="#main-content">Skip to input</a>
 
-  <header class="topbar">
-    <div class="container topbar-inner">
-      <div class="brand-lockup">
-        <div class="brand-mark" aria-hidden="true">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M9 12l2 2 4-4"/>
-            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
-          </svg>
-        </div>
-        <div>
-          <div class="title-row">
-            <span class="brand-name">MCA Identifier Workbench</span>
-            <span class="env-badge">Client-Side Only</span>
-          </div>
-        </div>
-      </div>
+  <div class="page-wrap">
+    <header class="site-header">
+      <h1>CIN and LLPIN checker</h1>
+      <p class="header-sub">Check the format of Indian company and LLP numbers in your browser.</p>
+    </header>
 
-      <div class="topbar-actions">
-        <div class="privacy-badge" role="note">
-          <span class="status-dot" aria-hidden="true"></span>
-          Zero network calls · Data stays in your browser
-        </div>
-        <button
-          type="button"
-          id="guide-toggle-btn"
-          class="btn btn-outline btn-sm"
-          aria-expanded="false"
-          aria-controls="format-guide-panel"
-        >
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="12" cy="12" r="10"/>
-            <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/>
-            <line x1="12" y1="17" x2="12.01" y2="17"/>
-          </svg>
-          Code tables &amp; rules
-        </button>
-      </div>
-    </div>
-  </header>
+    <main id="main-content">
+      <section class="input-section" aria-labelledby="input-label">
+        <label id="input-label" class="input-label" for="identifier-input">
+          Paste CINs or LLPINs, one per line
+        </label>
+        <textarea
+          id="identifier-input"
+          class="id-textarea"
+          rows="7"
+          spellcheck="false"
+          autocomplete="off"
+          autocapitalize="characters"
+        ></textarea>
 
-  <section class="hero-band">
-    <div class="container hero-inner">
-      <div class="hero-copy">
-        <h1>CIN &amp; LLPIN Format Checker</h1>
-        <p class="hero-lead">
-          Validate 21-character Corporate Identification Numbers and <code>AAA-1234</code> LLPINs in bulk, detect transcription errors by position, and export audit-ready CSVs.
+        <div class="action-row">
+          <button type="button" id="check-btn" class="btn btn-primary">Check numbers</button>
+          <button type="button" id="example-btn" class="btn btn-secondary">Try an example</button>
+          <button type="button" id="clear-btn" class="btn btn-text">Clear</button>
+        </div>
+
+        <p id="empty-prompt" class="empty-prompt" role="status" aria-live="polite" hidden></p>
+
+        <p class="scope-line">
+          Valid means the format is correct. It does not confirm the company or LLP exists.
         </p>
-      </div>
-      <div class="hero-anatomy" aria-label="CIN structure overview">
-        <div class="anatomy-caption">CIN 21-character layout</div>
-        <div class="anatomy-strip">
-          <span class="anat-part"><b>L</b><small>1 · Listing</small></span>
-          <span class="anat-part"><b>17110</b><small>2–6 · NIC</small></span>
-          <span class="anat-part"><b>MH</b><small>7–8 · State/RoC</small></span>
-          <span class="anat-part"><b>1973</b><small>9–12 · Year</small></span>
-          <span class="anat-part"><b>PLC</b><small>13–15 · Type</small></span>
-          <span class="anat-part"><b>019786</b><small>16–21 · Reg No.</small></span>
-        </div>
-      </div>
-    </div>
-  </section>
+      </section>
 
-  <main id="main-content" class="container main-stack">
-    <section id="format-guide-panel" class="surface guide-panel" aria-labelledby="guide-heading" hidden>
-      <div class="panel-header">
-        <div>
-          <h2 id="guide-heading">CIN &amp; LLPIN Code Reference</h2>
-          <p class="panel-sub">Verified against compliance guides and observed MCA records (see README for source provenance and disagreements).</p>
-        </div>
-        <button type="button" id="guide-close-btn" class="btn btn-ghost btn-sm">Close</button>
-      </div>
+      <section id="results-section" class="results-section" aria-labelledby="results-heading" hidden>
+        <h2 id="results-heading" class="sr-only">Results</h2>
 
-      <div class="anatomy-cards">
-        <div class="ref-box">
-          <h3>CIN — 21 alphanumeric characters</h3>
-          <p class="panel-sub">Positions 1 (L/U), 2–6 (5-digit NIC), 7–8 (State/RoC), 9–12 (1850–current year), 13–15 (Company type), 16–21 (6 digits, not 000000).</p>
-        </div>
-        <div class="ref-box">
-          <h3>LLPIN — 3 letters, hyphen, 4 digits (<code>AAA-1234</code>)</h3>
-          <p class="panel-sub">Does not encode listing status, state, or incorporation year. Serial <code>0000</code> is rejected by local validation rules.</p>
-        </div>
-      </div>
+        <div class="results-controls">
+          <div id="summary-line" class="summary-line" role="group" aria-label="Filter results by status"></div>
 
-      <div id="guide-tables-container" class="guide-tables"></div>
-    </section>
-
-    <section class="workbench-grid" aria-label="Input and batch overview">
-      <div class="surface input-surface" aria-labelledby="input-heading">
-        <div class="panel-header">
-          <div>
-            <h2 id="input-heading">Identifier Input</h2>
-            <p class="panel-sub">One CIN or LLPIN per line. Blank lines are skipped; original line numbers stay intact.</p>
-          </div>
-          <span id="line-counter" class="count-chip" aria-live="polite">0 non-blank lines</span>
-        </div>
-
-        <div class="code-editor">
-          <pre id="line-gutter" class="line-gutter" aria-hidden="true">1</pre>
-          <label class="sr-only" for="identifier-input">
-            Identifiers (one CIN or LLPIN per line)
-          </label>
-          <textarea
-            id="identifier-input"
-            class="id-textarea"
-            rows="9"
-            spellcheck="false"
-            autocomplete="off"
-            autocapitalize="characters"
-            placeholder="Paste CINs or LLPINs, one per line:&#10;L17110MH1973PLC019786&#10;AAA-1234&#10;u72900mh2016ptc281055"
-          ></textarea>
-        </div>
-
-        <div class="editor-toolbar">
-          <div class="button-group">
-            <button type="button" id="check-btn" class="btn btn-primary">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <polyline points="20 6 9 17 4 12"/>
-              </svg>
-              Check identifiers
-            </button>
-            <button type="button" id="example-btn" class="btn btn-outline">Try an example</button>
-            <button type="button" id="clear-btn" class="btn btn-ghost">Clear</button>
-          </div>
-          <span class="shortcut-hint"><kbd>Ctrl</kbd>+<kbd>Enter</kbd> to re-run</span>
-        </div>
-      </div>
-
-      <aside class="surface summary-surface" aria-labelledby="summary-heading">
-        <div class="panel-header">
-          <div>
-            <h2 id="summary-heading">Batch Summary</h2>
-            <p class="panel-sub">Click Valid or Invalid tiles to filter the ledger.</p>
+          <div class="utility-row">
+            <div class="search-box">
+              <label for="search-input" class="sr-only">Search results</label>
+              <input
+                id="search-input"
+                type="search"
+                class="search-input"
+                placeholder="Search results"
+                autocomplete="off"
+              >
+            </div>
+            <div class="export-row">
+              <button type="button" id="copy-btn" class="btn btn-link">Copy</button>
+              <button type="button" id="csv-btn" class="btn btn-link">Download CSV</button>
+            </div>
           </div>
         </div>
 
-        <div id="summary-bar" class="kpi-grid" aria-label="Validation summary">
-          <button type="button" class="kpi-card kpi-interactive" data-summary-filter="all">
-            <span class="kpi-label">Total Checked</span>
-            <strong id="stat-total" class="kpi-value">0</strong>
-          </button>
-          <button type="button" class="kpi-card kpi-valid kpi-interactive" data-summary-filter="valid">
-            <span class="kpi-label">Valid Format</span>
-            <strong id="stat-valid" class="kpi-value">0</strong>
-          </button>
-          <button type="button" class="kpi-card kpi-invalid kpi-interactive" data-summary-filter="invalid">
-            <span class="kpi-label">Invalid Format</span>
-            <strong id="stat-invalid" class="kpi-value">0</strong>
-          </button>
-          <div class="kpi-card kpi-warn">
-            <span class="kpi-label">Warnings</span>
-            <strong id="stat-warnings" class="kpi-value">0</strong>
-          </div>
-          <div class="kpi-card kpi-dup">
-            <span class="kpi-label">Duplicates</span>
-            <strong id="stat-duplicates" class="kpi-value">0</strong>
+        <div id="action-feedback" class="sr-only" aria-live="polite"></div>
+        <div id="results-region" class="results-list"></div>
+
+        <div id="pagination-bar" class="pagination-bar" hidden>
+          <span id="pagination-info" class="muted-text"></span>
+          <div class="pagination-actions">
+            <button type="button" id="show-more-btn" class="btn btn-secondary">Show 200 more</button>
+            <button type="button" id="show-all-btn" class="btn btn-text">Show all</button>
           </div>
         </div>
+      </section>
 
-        <div class="scope-callout" role="note">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="12" cy="12" r="10"/>
-            <line x1="12" y1="16" x2="12" y2="12"/>
-            <line x1="12" y1="8" x2="12.01" y2="8"/>
-          </svg>
-          <div>
-            <strong>Format check only:</strong> Valid means the format is correct. It does not confirm the entity exists or is active on MCA21.
-          </div>
+      <section id="format-guide-panel" class="guide-section" aria-labelledby="guide-heading" hidden>
+        <div class="guide-head">
+          <h2 id="guide-heading">Code tables and rules</h2>
+          <button type="button" id="guide-close-btn" class="btn btn-link">Close</button>
         </div>
-      </aside>
-    </section>
+        <p class="muted-text">
+          CINs are 21 characters: Listing (L/U), Industry (5 digits), State/RoC (2 letters), Year (1850 to current year), Company type (3 letters), and Registration number (6 digits, not 000000). LLPINs are 3 letters, a hyphen, and 4 digits (not 0000).
+        </p>
+        <div id="guide-tables-container" class="guide-tables"></div>
+      </section>
+    </main>
 
-    <section class="surface results-surface" aria-labelledby="results-heading">
-      <div class="results-header">
-        <div>
-          <h2 id="results-heading">Diagnostic Ledger</h2>
-          <p id="results-subtitle" class="panel-sub">Paste identifiers above or load an example to inspect each field.</p>
-        </div>
-        <div class="export-actions">
-          <button type="button" id="copy-btn" class="btn btn-outline btn-sm" disabled>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
-              <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
-            </svg>
-            <span class="btn-label">Copy results</span>
-          </button>
-          <button type="button" id="csv-btn" class="btn btn-outline btn-sm" disabled>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-              <polyline points="7 10 12 15 17 10"/>
-              <line x1="12" y1="15" x2="12" y2="3"/>
-            </svg>
-            Download CSV
-          </button>
-        </div>
-      </div>
-
-      <div id="batch-banner" class="batch-banner" hidden></div>
-
-      <div class="ledger-toolbar">
-        <div class="filter-group" role="group" aria-label="Filter results by status">
-          <button type="button" class="filter-btn is-active" data-filter="all" aria-pressed="true">All <span class="filter-count" data-count-for="all">0</span></button>
-          <button type="button" class="filter-btn" data-filter="valid" aria-pressed="false">Valid <span class="filter-count" data-count-for="valid">0</span></button>
-          <button type="button" class="filter-btn" data-filter="invalid" aria-pressed="false">Invalid <span class="filter-count" data-count-for="invalid">0</span></button>
-        </div>
-        <div class="search-wrap">
-          <svg class="search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="11" cy="11" r="8"/>
-            <line x1="21" y1="21" x2="16.65" y2="16.65"/>
-          </svg>
-          <label for="search-input" class="sr-only">Search results</label>
-          <input
-            id="search-input"
-            type="search"
-            class="search-input"
-            placeholder="Filter by ID, state, year, type, or line..."
-            autocomplete="off"
-          >
-        </div>
-      </div>
-
-      <div id="action-feedback" class="sr-only" aria-live="polite"></div>
-      <div id="results-region"></div>
-
-      <div id="pagination-bar" class="pagination-bar" hidden>
-        <span id="pagination-info" class="panel-sub"></span>
-        <div class="button-group">
-          <button type="button" id="show-more-btn" class="btn btn-outline btn-sm">Show 200 more</button>
-          <button type="button" id="show-all-btn" class="btn btn-ghost btn-sm">Show all</button>
-        </div>
-      </div>
-    </section>
-  </main>
-
-  <footer class="site-footer">
-    <div class="container footer-inner">
-      <p>
-        Format validation only — does not query MCA21 live records or confirm legal standing.
-        Independent reference tool; not affiliated with or endorsed by FileSure or the Ministry of Corporate Affairs (MCA).
-      </p>
-    </div>
-  </footer>
+    <footer class="site-footer">
+      <button
+        type="button"
+        id="guide-toggle-btn"
+        class="footer-link"
+        aria-expanded="false"
+        aria-controls="format-guide-panel"
+      >
+        Code tables and rules
+      </button>
+    </footer>
+  </div>
 
   <script type="module" src="./js/main.js"></script>
 </body>

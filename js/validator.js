@@ -178,7 +178,7 @@ function validateCin21(upper, currentYear) {
   if (errors.length === 0 && listingChar === 'L') {
     if (typeCode === 'OPC') {
       warnings.push(
-        'Unusual combination: an One Person Company (OPC) is marked Listed (L). OPCs cannot be listed under the Companies Act, 2013.'
+        'Unusual combination: a One Person Company (OPC) is marked Listed (L). OPCs cannot be listed under the Companies Act, 2013.'
       );
     } else if (typeCode === 'NPL') {
       warnings.push(

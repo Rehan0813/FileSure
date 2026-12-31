@@ -1,19 +1,12 @@
 import { COMPANY_TYPE_CODES, STATE_CODES } from './codes.js';
 
 /**
- * Safe DOM renderer for validation results and reference tables.
- * Never assigns user-supplied data to innerHTML; all dynamic text uses textContent.
+ * Safe DOM renderer for the CIN and LLPIN checker.
+ * Never passes user-supplied data into innerHTML; all dynamic text uses textContent.
  */
 
 const PREVIEW_CHAR_LIMIT = 96;
 
-/**
- * Create an element with optional className and textContent.
- * @param {string} tag
- * @param {string} [className]
- * @param {string} [text]
- * @returns {HTMLElement}
- */
 function el(tag, className, text) {
   const node = document.createElement(tag);
   if (className) node.className = className;
@@ -22,144 +15,276 @@ function el(tag, className, text) {
 }
 
 /**
- * Render the state/RoC and company-type reference tables into the Format Guide drawer.
+ * Append a string to targetEl while wrapping wrong characters in <span class="bad-char">.
+ * @param {HTMLElement} targetEl
+ * @param {string} text
+ * @param {(ch: string, index: number) => boolean} isBadChar
+ */
+function appendHighlightedChars(targetEl, text, isBadChar) {
+  let normalBuf = '';
+  const flushNormal = () => {
+    if (normalBuf) {
+      targetEl.appendChild(document.createTextNode(normalBuf));
+      normalBuf = '';
+    }
+  };
+
+  const chars = Array.from(text);
+  for (let i = 0; i < chars.length; i += 1) {
+    const ch = chars[i];
+    if (isBadChar(ch, i)) {
+      flushNormal();
+      targetEl.appendChild(el('span', 'bad-char', ch));
+    } else {
+      normalBuf += ch;
+    }
+  }
+  flushNormal();
+}
+
+/**
+ * Render the plain-English code reference tables into the footer-triggered section.
  * @param {HTMLElement} container
  */
 export function renderGuideTables(container) {
   container.replaceChildren();
 
-  const stateBox = el('div', 'guide-list-box');
-  stateBox.appendChild(
-    el('h3', '', `Accepted State / RoC Codes (${Object.keys(STATE_CODES).length}) — CG rejected (use CT)`)
+  const stateGroup = el('div', 'guide-group');
+  stateGroup.appendChild(
+    el('h3', '', `Accepted state and Registrar codes (${Object.keys(STATE_CODES).length}) — Chhattisgarh uses CT, not CG`)
   );
-  const stateGrid = el('div', 'code-chip-grid');
+  const stateGrid = el('div', 'guide-grid');
   for (const entry of Object.values(STATE_CODES)) {
-    const chip = el('span', 'code-chip');
-    chip.appendChild(el('strong', '', entry.code));
-    chip.appendChild(document.createTextNode(entry.label));
-    stateGrid.appendChild(chip);
+    const item = el('div', 'guide-item');
+    item.appendChild(el('span', 'guide-code', entry.code));
+    item.appendChild(el('span', '', entry.label));
+    stateGrid.appendChild(item);
   }
-  stateBox.appendChild(stateGrid);
+  stateGroup.appendChild(stateGrid);
 
-  const typeBox = el('div', 'guide-list-box');
-  typeBox.appendChild(
-    el('h3', '', `Accepted Company Type Codes (${Object.keys(COMPANY_TYPE_CODES).length})`)
+  const typeGroup = el('div', 'guide-group');
+  typeGroup.appendChild(
+    el('h3', '', `Accepted company type codes (${Object.keys(COMPANY_TYPE_CODES).length})`)
   );
-  const typeGrid = el('div', 'code-chip-grid');
+  const typeGrid = el('div', 'guide-grid');
   for (const entry of Object.values(COMPANY_TYPE_CODES)) {
-    const chip = el('span', 'code-chip');
-    chip.appendChild(el('strong', '', entry.code));
-    chip.appendChild(document.createTextNode(entry.label));
-    typeGrid.appendChild(chip);
+    const item = el('div', 'guide-item');
+    item.appendChild(el('span', 'guide-code', entry.code));
+    item.appendChild(el('span', '', entry.label));
+    typeGrid.appendChild(item);
   }
-  typeBox.appendChild(typeGrid);
+  typeGroup.appendChild(typeGrid);
 
-  container.appendChild(stateBox);
-  container.appendChild(typeBox);
+  container.appendChild(stateGroup);
+  container.appendChild(typeGroup);
 }
 
 /**
- * Render the expanded breakdown panel for a CIN, LLPIN, or long invalid input.
- * @param {object} item
- * @returns {HTMLTableRowElement}
+ * Update the single summary/filter line.
+ * Warnings and duplicates appear only when their count is above zero.
+ * @param {object} summary
+ * @param {string} activeFilter
+ * @param {(mode: string) => void} onFilterSelect
  */
-function createDetailRow(item) {
-  const tr = document.createElement('tr');
-  tr.className = 'detail-row';
-  tr.id = `detail-line-${item.lineNumber}`;
+export function renderSummaryLine(summary, activeFilter, onFilterSelect) {
+  const container = document.getElementById('summary-line');
+  container.replaceChildren();
 
-  const td = document.createElement('td');
-  td.colSpan = 9;
+  const makeFilterBtn = (mode, text, extraClass) => {
+    const btn = el(
+      'button',
+      `summary-filter ${extraClass || ''}${activeFilter === mode ? ' is-active' : ''}`.trim(),
+      text
+    );
+    btn.type = 'button';
+    btn.setAttribute('aria-pressed', activeFilter === mode ? 'true' : 'false');
+    btn.addEventListener('click', () => onFilterSelect(mode));
+    return btn;
+  };
+
+  container.appendChild(makeFilterBtn('all', `${summary.total.toLocaleString()} checked`));
+  container.appendChild(el('span', 'summary-sep', '·'));
+  container.appendChild(makeFilterBtn('valid', `${summary.valid.toLocaleString()} valid`, 'filter-valid'));
+  container.appendChild(el('span', 'summary-sep', '·'));
+  container.appendChild(makeFilterBtn('invalid', `${summary.invalid.toLocaleString()} invalid`, 'filter-invalid'));
+
+  if (summary.warnings > 0) {
+    container.appendChild(el('span', 'summary-sep', '·'));
+    container.appendChild(
+      el(
+        'span',
+        'summary-extra extra-warn',
+        `${summary.warnings.toLocaleString()} warning${summary.warnings === 1 ? '' : 's'}`
+      )
+    );
+  }
+
+  if (summary.duplicates > 0) {
+    container.appendChild(el('span', 'summary-sep', '·'));
+    container.appendChild(
+      el(
+        'span',
+        'summary-extra',
+        `${summary.duplicates.toLocaleString()} duplicate${summary.duplicates === 1 ? '' : 's'}`
+      )
+    );
+  }
+}
+
+/**
+ * Determine plain-English part label, meaning, and wrong-character highlighter for CIN / LLPIN parts.
+ * @param {object} item
+ * @param {object} part
+ * @param {number} index
+ */
+function describePartForDisplay(item, part, index) {
+  const isBad = part.meaning.startsWith('Invalid') || part.meaning.startsWith('Unknown') || part.meaning.startsWith('Expected');
+
+  if (item.identifierType === 'CIN') {
+    const labels = ['Listing', 'Industry', 'State', 'Year', 'Company type', 'Registration number'];
+    const label = labels[index] || part.label;
+
+    let meaning = part.meaning;
+    if (index === 1 && !isBad) {
+      meaning = `Business activity code ${part.value}`;
+    } else if (index === 3 && !isBad) {
+      meaning = part.value;
+    } else if (index === 5 && !isBad) {
+      meaning = 'Registrar serial number';
+    } else if (isBad) {
+      if (index === 0) meaning = 'Expected L or U';
+      if (index === 1) meaning = `Expected 5 digits`;
+      if (index === 2) meaning = part.value === 'CG' ? 'Use CT for Chhattisgarh' : 'Unknown state code';
+      if (index === 3) meaning = 'Invalid year';
+      if (index === 4) meaning = 'Unknown company type';
+      if (index === 5) meaning = part.value === '000000' ? 'Cannot be 000000' : 'Expected 6 digits';
+    }
+
+    const hasNonDigits = /\D/.test(part.value);
+    const badCharPredicate = () => false;
+    let highlighter = badCharPredicate;
+    if (isBad) {
+      if ((index === 1 || index === 3 || index === 5) && hasNonDigits) {
+        highlighter = (ch) => /\D/.test(ch);
+      } else {
+        highlighter = () => true;
+      }
+    }
+
+    return { label, meaning, isBad, highlighter };
+  }
+
+  // LLPIN parts
+  const llpLabels = ['Prefix', 'Hyphen', 'Number'];
+  const label = llpLabels[index] || part.label;
+  let meaning = part.meaning;
+  let highlighter = () => false;
+
+  if (index === 0) {
+    meaning = isBad ? 'Expected 3 letters' : '3-letter series';
+    if (isBad) highlighter = (ch) => !/[A-Z]/.test(ch);
+  } else if (index === 1) {
+    meaning = isBad ? 'Missing or wrong hyphen' : 'Separator';
+    if (isBad) highlighter = () => true;
+  } else if (index === 2) {
+    if (!isBad) {
+      meaning = '4-digit LLP number';
+    } else if (part.value === '0000') {
+      meaning = 'Cannot be 0000';
+      highlighter = () => true;
+    } else {
+      meaning = 'Expected 4 digits';
+      highlighter = /\D/.test(part.value) ? (ch) => /\D/.test(ch) : () => true;
+    }
+  }
+
+  return { label, meaning, isBad, highlighter };
+}
+
+/**
+ * Render the opened diagnostic view for a CIN, LLPIN, or arbitrary invalid input.
+ * @param {object} item
+ * @returns {HTMLElement}
+ */
+function createOpenedPanel(item) {
+  const panel = el('div', 'opened-panel');
+  panel.id = `detail-line-${item.lineNumber}`;
 
   if (item.parts && item.parts.length > 0) {
-    const grid = el('div', 'parts-grid');
-    for (const part of item.parts) {
-      const card = el('div', 'part-card');
-      card.appendChild(el('span', 'part-label', part.label));
-      card.appendChild(el('span', 'part-value', part.value));
-      card.appendChild(el('span', 'part-meaning', part.meaning));
-      grid.appendChild(card);
+    const isCin = item.identifierType === 'CIN';
+    const grid = el('div', isCin ? 'opened-cin-grid' : 'opened-llpin-grid');
+
+    item.parts.forEach((part, idx) => {
+      const info = describePartForDisplay(item, part, idx);
+      const block = el('div', 'part-block');
+
+      const codeEl = el('div', 'part-code');
+      appendHighlightedChars(codeEl, part.value, info.highlighter);
+      block.appendChild(codeEl);
+
+      block.appendChild(el('div', 'part-label', info.label));
+      block.appendChild(
+        el('div', `part-meaning${info.isBad ? ' is-bad' : ''}`, info.meaning)
+      );
+
+      grid.appendChild(block);
+    });
+
+    panel.appendChild(grid);
+
+    if (!isCin) {
+      panel.appendChild(
+        el(
+          'p',
+          'llpin-note',
+          'An LLPIN does not encode listing status, state, or year of incorporation. Entity type: Limited Liability Partnership.'
+        )
+      );
     }
-    td.appendChild(grid);
+    return panel;
   }
 
-  if (item.normalized.length > PREVIEW_CHAR_LIMIT || !item.parts) {
-    const fullBox = el('div', 'detail-full-input');
-    fullBox.appendChild(el('strong', '', `Full input (${Array.from(item.normalized).length} chars): `));
-    fullBox.appendChild(document.createTextNode(item.normalized));
-    td.appendChild(fullBox);
-  }
+  // Non-structured invalid input (e.g. wrong length, spaces, commas, symbols, very long line)
+  const rawBox = el('div', 'opened-raw');
+  const charCount = Array.from(item.normalized).length;
+  rawBox.appendChild(
+    el('span', 'opened-raw-label', `Full input (${charCount.toLocaleString()} character${charCount === 1 ? '' : 's'}) — wrong or unexpected characters highlighted:`)
+  );
 
-  if (item.errors.length > 0) {
-    const ul = el('ul', 'problem-list');
-    ul.style.marginTop = '10px';
-    for (const err of item.errors) {
-      ul.appendChild(el('li', '', err));
-    }
-    td.appendChild(ul);
-  }
+  const codeLine = el('div', 'part-code');
+  const hasSpacesOrCommas = /[\s,]/.test(item.normalized);
+  appendHighlightedChars(codeLine, item.normalized, (ch, idx) => {
+    if (hasSpacesOrCommas && /[\s,]/.test(ch)) return true;
+    if (!/[A-Z0-9-]/.test(ch)) return true;
+    if (charCount > 21 && idx >= 21) return true;
+    return false;
+  });
+  rawBox.appendChild(codeLine);
+  panel.appendChild(rawBox);
 
-  if (item.suggestion) {
-    const fixBtn = el('button', 'btn-fix', `Apply fix: ${item.suggestion}`);
-    fixBtn.type = 'button';
-    fixBtn.dataset.applyFixLine = String(item.lineNumber);
-    fixBtn.dataset.applyFixValue = item.suggestion;
-    td.appendChild(fixBtn);
-  }
-
-  tr.appendChild(td);
-  return tr;
+  return panel;
 }
 
 /**
- * Update summary counters, filter counts, and all-valid/all-invalid batch banner.
- * @param {object} summary
+ * Format the plain-English metadata line shown below a valid (or partially parsed) row.
+ * @param {object} item
+ * @returns {string}
  */
-export function renderSummary(summary) {
-  document.getElementById('stat-total').textContent = summary.total.toLocaleString();
-  document.getElementById('stat-valid').textContent = summary.valid.toLocaleString();
-  document.getElementById('stat-invalid').textContent = summary.invalid.toLocaleString();
-  document.getElementById('stat-warnings').textContent = summary.warnings.toLocaleString();
-  document.getElementById('stat-duplicates').textContent = summary.duplicates.toLocaleString();
-
-  const countAll = document.querySelector('[data-count-for="all"]');
-  const countValid = document.querySelector('[data-count-for="valid"]');
-  const countInvalid = document.querySelector('[data-count-for="invalid"]');
-  if (countAll) countAll.textContent = summary.total.toLocaleString();
-  if (countValid) countValid.textContent = summary.valid.toLocaleString();
-  if (countInvalid) countInvalid.textContent = summary.invalid.toLocaleString();
-
-  const banner = document.getElementById('batch-banner');
-  if (!banner) return;
-
-  if (summary.total > 0 && summary.invalid === 0) {
-    banner.hidden = false;
-    banner.className = 'batch-banner banner-valid';
-    banner.textContent = `All ${summary.total.toLocaleString()} identifier${summary.total === 1 ? '' : 's'} passed format validation. Valid means the format is correct — it does not confirm the entity exists.`;
-  } else if (summary.total > 0 && summary.valid === 0) {
-    banner.hidden = false;
-    banner.className = 'batch-banner banner-invalid';
-    banner.textContent = `All ${summary.total.toLocaleString()} identifier${summary.total === 1 ? '' : 's'} failed format checks. Review the position-specific errors or apply suggested fixes below.`;
-  } else {
-    banner.hidden = true;
-    banner.textContent = '';
+function buildRowMetadataText(item) {
+  if (item.identifierType === 'LLPIN') {
+    return 'LLP · Limited Liability Partnership · Listing, state, and year not encoded';
   }
+  return [item.entityKind, item.listingShort, item.state, item.year, item.companyType]
+    .filter((v) => v && v !== '—')
+    .join(' · ');
 }
 
 /**
- * Render the results table/cards (up to visibleLimit rows) safely.
+ * Render the list of checked identifiers (up to visibleLimit).
  * @param {object} options
- * @param {HTMLElement} options.container
- * @param {object[]} options.allResults
- * @param {object[]} options.filteredResults
- * @param {number} options.visibleLimit
- * @param {Set<number>} options.expandedLines
- * @param {string} options.filterMode
- * @param {string} options.searchQuery
  */
 export function renderResults({
   container,
-  allResults,
   filteredResults,
   visibleLimit,
   expandedLines,
@@ -168,95 +293,25 @@ export function renderResults({
 }) {
   container.replaceChildren();
 
-  if (allResults.length === 0) {
-    const empty = el('div', 'empty-state');
-    empty.appendChild(
-      el(
-        'p',
-        '',
-        'No identifiers checked yet. Paste one or more CINs or LLPINs above to see a line-by-line breakdown.'
-      )
-    );
-    const sampleBtn = el('button', 'btn btn-secondary btn-sm', 'Load sample batch');
-    sampleBtn.type = 'button';
-    sampleBtn.dataset.loadSample = 'true';
-    empty.appendChild(sampleBtn);
-    container.appendChild(empty);
-    return;
-  }
-
   if (filteredResults.length === 0) {
-    const empty = el('div', 'empty-state');
-    empty.appendChild(
+    container.appendChild(
       el(
-        'p',
-        '',
-        `No rows match the current filter (${filterMode})${searchQuery ? ` and search "${searchQuery}"` : ''}.`
+        'div',
+        'no-matches',
+        `No results match "${filterMode}"${searchQuery ? ` and "${searchQuery}"` : ''}.`
       )
     );
-    container.appendChild(empty);
     return;
   }
 
-  const wrap = el('div', 'table-wrap');
-  const table = el('table', 'results-table');
-
-  const colgroup = document.createElement('colgroup');
-  const colClasses = [
-    'col-line',
-    'col-input',
-    'col-status',
-    'col-entity',
-    'col-listing',
-    'col-state',
-    'col-year',
-    'col-type',
-    'col-parts',
-  ];
-  for (const cls of colClasses) {
-    const col = document.createElement('col');
-    col.className = cls;
-    colgroup.appendChild(col);
-  }
-  table.appendChild(colgroup);
-
-  const thead = document.createElement('thead');
-  const headRow = document.createElement('tr');
-  const headers = [
-    'Line',
-    'Identifier & diagnostics',
-    'Status',
-    'Entity',
-    'Listing',
-    'State / RoC',
-    'Year',
-    'Company type',
-    'Breakdown',
-  ];
-  for (const label of headers) {
-    const th = document.createElement('th');
-    th.scope = 'col';
-    th.textContent = label;
-    headRow.appendChild(th);
-  }
-  thead.appendChild(headRow);
-  table.appendChild(thead);
-
-  const tbody = document.createElement('tbody');
   const slice = filteredResults.slice(0, visibleLimit);
 
   for (const item of slice) {
-    const tr = document.createElement('tr');
-    tr.className = 'result-row';
+    const card = el('article', 'result-item');
 
-    // Line
-    const tdLine = el('td', '', String(item.lineNumber));
-    tdLine.dataset.label = 'Line';
-    tr.appendChild(tdLine);
-
-    // Input + inline problems/warnings/notes/suggestion
-    const tdInput = document.createElement('td');
-    tdInput.dataset.label = 'Identifier & diagnostics';
+    // Top line: Line number, Identifier, Status, Open/Hide
+    const top = el('div', 'result-top');
+    top.appendChild(el('span', 'row-line', `#${item.lineNumber}`));
 
     const charCount = Array.from(item.normalized).length;
     const isLong = charCount > PREVIEW_CHAR_LIMIT;
@@ -264,18 +319,49 @@ export function renderResults({
       ? `${Array.from(item.normalized).slice(0, PREVIEW_CHAR_LIMIT).join('')}…`
       : item.normalized;
 
-    const idHead = el('div', 'id-head');
-    idHead.appendChild(el('span', 'mono-id', previewText));
+    const idWrap = el('div', 'row-id-wrap');
+    idWrap.appendChild(el('span', 'row-id', previewText));
     if (isLong) {
-      idHead.appendChild(el('span', 'long-badge', `${charCount.toLocaleString()} chars`));
+      idWrap.appendChild(el('span', 'row-charlen', `(${charCount.toLocaleString()} characters)`));
     }
-    tdInput.appendChild(idHead);
+    top.appendChild(idWrap);
 
-    if (item.errors.length > 0 || item.warnings.length > 0 || item.notes.length > 0 || item.suggestion) {
-      const notesBox = el('div', 'inline-notes');
+    top.appendChild(
+      el(
+        'span',
+        `row-status ${item.valid ? 'is-valid' : 'is-invalid'}`,
+        item.valid ? 'Valid' : 'Invalid'
+      )
+    );
+
+    const isExpanded = expandedLines.has(item.lineNumber);
+    const toggleBtn = el('button', 'row-toggle', isExpanded ? 'Hide' : 'Open');
+    toggleBtn.type = 'button';
+    toggleBtn.dataset.toggleLine = String(item.lineNumber);
+    toggleBtn.setAttribute('aria-expanded', isExpanded ? 'true' : 'false');
+    toggleBtn.setAttribute('aria-controls', `detail-line-${item.lineNumber}`);
+    top.appendChild(toggleBtn);
+
+    card.appendChild(top);
+
+    // Metadata line for valid results
+    if (item.valid) {
+      card.appendChild(el('div', 'row-summary-text', buildRowMetadataText(item)));
+    }
+
+    // Errors, suggestion button, warnings, duplicate flag, info notes
+    const hasAnnotations =
+      item.errors.length > 0 ||
+      item.warnings.length > 0 ||
+      item.notes.length > 0 ||
+      item.duplicateOf !== null ||
+      Boolean(item.suggestion);
+
+    if (hasAnnotations) {
+      const notesBox = el('div', 'row-annotations');
 
       if (item.errors.length > 0) {
-        const ul = el('ul', 'problem-list');
+        const ul = el('ul', 'row-errors');
         for (const err of item.errors) {
           ul.appendChild(el('li', '', err));
         }
@@ -283,7 +369,7 @@ export function renderResults({
       }
 
       if (item.suggestion) {
-        const fixBtn = el('button', 'btn-fix', `Apply fix: ${item.suggestion}`);
+        const fixBtn = el('button', 'try-fix-btn', `Try ${item.suggestion}`);
         fixBtn.type = 'button';
         fixBtn.dataset.applyFixLine = String(item.lineNumber);
         fixBtn.dataset.applyFixValue = item.suggestion;
@@ -291,87 +377,26 @@ export function renderResults({
       }
 
       for (const warn of item.warnings) {
-        notesBox.appendChild(el('div', 'warning-line', warn));
+        notesBox.appendChild(el('div', 'row-warning', `Warning: ${warn}`));
+      }
+
+      if (item.duplicateOf !== null) {
+        notesBox.appendChild(
+          el('div', 'row-duplicate', `Duplicate of line ${item.duplicateOf}`)
+        );
       }
 
       for (const note of item.notes) {
-        notesBox.appendChild(el('div', 'note-line', note));
+        notesBox.appendChild(el('div', 'row-note', note));
       }
 
-      tdInput.appendChild(notesBox);
+      card.appendChild(notesBox);
     }
-    tr.appendChild(tdInput);
 
-    // Status (text + badges, never colour alone)
-    const tdStatus = document.createElement('td');
-    tdStatus.dataset.label = 'Status';
-    const badgeGroup = el('div', 'status-badges');
-    const statusBadge = el(
-      'span',
-      item.valid ? 'badge badge-valid' : 'badge badge-invalid',
-      item.valid ? 'Valid' : 'Invalid'
-    );
-    badgeGroup.appendChild(statusBadge);
-
-    if (item.warnings.length > 0) {
-      badgeGroup.appendChild(el('span', 'badge badge-warn', 'Warning'));
+    if (isExpanded) {
+      card.appendChild(createOpenedPanel(item));
     }
-    if (item.duplicateOf !== null) {
-      badgeGroup.appendChild(el('span', 'badge badge-dup', `Duplicate (L${item.duplicateOf})`));
-    }
-    tdStatus.appendChild(badgeGroup);
-    tr.appendChild(tdStatus);
 
-    // Entity
-    const tdEntity = el('td', '', item.entityKind);
-    tdEntity.dataset.label = 'Entity';
-    tr.appendChild(tdEntity);
-
-    // Listing
-    const tdListing = el('td', '', item.listingShort);
-    tdListing.dataset.label = 'Listing';
-    tr.appendChild(tdListing);
-
-    // State
-    const tdState = el('td', '', item.state);
-    tdState.dataset.label = 'State / RoC';
-    tr.appendChild(tdState);
-
-    // Year
-    const tdYear = el('td', '', item.year);
-    tdYear.dataset.label = 'Year';
-    tr.appendChild(tdYear);
-
-    // Type
-    const tdType = el('td', '', item.companyType);
-    tdType.dataset.label = 'Company type';
-    tr.appendChild(tdType);
-
-    // Expandable parts button
-    const tdParts = document.createElement('td');
-    tdParts.dataset.label = 'Breakdown';
-    const canExpand = Boolean(item.parts) || isLong || item.errors.length > 0;
-    if (canExpand) {
-      const isExpanded = expandedLines.has(item.lineNumber);
-      const btn = el('button', 'btn btn-secondary btn-xs', isExpanded ? 'Hide' : 'Inspect');
-      btn.type = 'button';
-      btn.dataset.toggleLine = String(item.lineNumber);
-      btn.setAttribute('aria-expanded', isExpanded ? 'true' : 'false');
-      btn.setAttribute('aria-controls', `detail-line-${item.lineNumber}`);
-      tdParts.appendChild(btn);
-    } else {
-      tdParts.textContent = '—';
-    }
-    tr.appendChild(tdParts);
-
-    tbody.appendChild(tr);
-
-    if (canExpand && expandedLines.has(item.lineNumber)) {
-      tbody.appendChild(createDetailRow(item));
-    }
+    container.appendChild(card);
   }
-
-  table.appendChild(tbody);
-  wrap.appendChild(table);
-  container.appendChild(wrap);
 }

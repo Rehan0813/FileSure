@@ -1,6 +1,6 @@
 import { validateBatch } from './validator.js';
 import { resultsToCsv } from './csv.js';
-import { renderGuideTables, renderResults, renderSummary } from './render.js';
+import { renderGuideTables, renderResults, renderSummaryLine } from './render.js';
 
 const EXAMPLE_INPUT = [
   'L17110MH1973PLC019786',
@@ -21,18 +21,15 @@ const INITIAL_PAGE_SIZE = 100;
 const PAGE_INCREMENT = 200;
 
 const textarea = document.getElementById('identifier-input');
-const lineGutter = document.getElementById('line-gutter');
-const lineCounter = document.getElementById('line-counter');
 const checkBtn = document.getElementById('check-btn');
 const exampleBtn = document.getElementById('example-btn');
 const clearBtn = document.getElementById('clear-btn');
+const emptyPrompt = document.getElementById('empty-prompt');
+const resultsSection = document.getElementById('results-section');
 const copyBtn = document.getElementById('copy-btn');
 const csvBtn = document.getElementById('csv-btn');
 const searchInput = document.getElementById('search-input');
-const filterButtons = Array.from(document.querySelectorAll('.filter-btn'));
-const summaryFilterCards = Array.from(document.querySelectorAll('[data-summary-filter]'));
 const resultsRegion = document.getElementById('results-region');
-const resultsSubtitle = document.getElementById('results-subtitle');
 const paginationBar = document.getElementById('pagination-bar');
 const paginationInfo = document.getElementById('pagination-info');
 const showMoreBtn = document.getElementById('show-more-btn');
@@ -44,6 +41,7 @@ const guidePanel = document.getElementById('format-guide-panel');
 const guideTablesContainer = document.getElementById('guide-tables-container');
 
 let state = {
+  hasChecked: false,
   allResults: [],
   summary: { total: 0, valid: 0, invalid: 0, warnings: 0, duplicates: 0 },
   filterMode: 'all',
@@ -62,34 +60,14 @@ function announce(message) {
   }, 10);
 }
 
-function updateLineCounter(count) {
-  lineCounter.textContent = `${count.toLocaleString()} non-blank line${count === 1 ? '' : 's'}`;
-}
-
-function syncLineGutter() {
-  if (!lineGutter) return;
-  const lineCount = Math.max(1, textarea.value.split(/\r?\n/).length);
-  const capped = Math.min(lineCount, 5000);
-  const nums = new Array(capped);
-  for (let i = 0; i < capped; i += 1) {
-    nums[i] = String(i + 1);
+function showEmptyPrompt(show) {
+  if (show) {
+    emptyPrompt.textContent = 'Paste at least one CIN or LLPIN, or try an example.';
+    emptyPrompt.hidden = false;
+  } else {
+    emptyPrompt.textContent = '';
+    emptyPrompt.hidden = true;
   }
-  if (lineCount > 5000) {
-    nums.push('…');
-  }
-  lineGutter.textContent = nums.join('\n');
-  lineGutter.scrollTop = textarea.scrollTop;
-}
-
-function setFilterMode(mode) {
-  state.filterMode = mode;
-  state.visibleLimit = INITIAL_PAGE_SIZE;
-  for (const b of filterButtons) {
-    const active = b.dataset.filter === mode;
-    b.classList.toggle('is-active', active);
-    b.setAttribute('aria-pressed', active ? 'true' : 'false');
-  }
-  updateView();
 }
 
 function setGuideOpen(open) {
@@ -99,6 +77,9 @@ function setGuideOpen(open) {
   }
   guidePanel.hidden = !open;
   guideToggleBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  if (open) {
+    guidePanel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
 }
 
 function getFilteredResults() {
@@ -119,6 +100,7 @@ function getFilteredResults() {
       ...item.errors,
       ...item.warnings,
       ...item.notes,
+      item.duplicateOf !== null ? `duplicate line ${item.duplicateOf}` : '',
     ]
       .join(' ')
       .toLowerCase();
@@ -126,23 +108,29 @@ function getFilteredResults() {
   });
 }
 
-function updateView() {
-  const filtered = getFilteredResults();
-  const hasAny = state.allResults.length > 0;
+function setFilterMode(mode) {
+  state.filterMode = mode;
+  state.visibleLimit = INITIAL_PAGE_SIZE;
+  updateView();
+}
 
+function updateView() {
+  if (!state.hasChecked || state.allResults.length === 0) {
+    resultsSection.hidden = true;
+    copyBtn.disabled = true;
+    csvBtn.disabled = true;
+    paginationBar.hidden = true;
+    return;
+  }
+
+  resultsSection.hidden = false;
+  const filtered = getFilteredResults();
   copyBtn.disabled = filtered.length === 0;
   csvBtn.disabled = filtered.length === 0;
 
-  if (!hasAny) {
-    resultsSubtitle.textContent = 'Paste identifiers above or load an example to inspect each field.';
-  } else {
-    resultsSubtitle.textContent = `Showing ${Math.min(filtered.length, state.visibleLimit).toLocaleString()} of ${filtered.length.toLocaleString()} matching row${filtered.length === 1 ? '' : 's'} (${state.allResults.length.toLocaleString()} checked).`;
-  }
-
-  renderSummary(state.summary);
+  renderSummaryLine(state.summary, state.filterMode, setFilterMode);
   renderResults({
     container: resultsRegion,
-    allResults: state.allResults,
     filteredResults: filtered,
     visibleLimit: state.visibleLimit,
     expandedLines: state.expandedLines,
@@ -153,7 +141,7 @@ function updateView() {
   if (filtered.length > state.visibleLimit) {
     const remaining = filtered.length - state.visibleLimit;
     paginationBar.hidden = false;
-    paginationInfo.textContent = `${state.visibleLimit.toLocaleString()} shown, ${remaining.toLocaleString()} more`;
+    paginationInfo.textContent = `Showing ${state.visibleLimit.toLocaleString()} of ${filtered.length.toLocaleString()} (${remaining.toLocaleString()} more)`;
     showMoreBtn.hidden = remaining <= PAGE_INCREMENT;
     showAllBtn.textContent = `Show all (${filtered.length.toLocaleString()})`;
   } else {
@@ -161,23 +149,35 @@ function updateView() {
   }
 }
 
-function runValidation({ resetPage = true } = {}) {
-  syncLineGutter();
+function runValidation({ resetPage = true, explicitTrigger = false } = {}) {
   const { results, summary } = validateBatch(textarea.value);
+
+  if (summary.total === 0) {
+    state.hasChecked = false;
+    state.allResults = [];
+    state.summary = summary;
+    if (explicitTrigger) {
+      showEmptyPrompt(true);
+    }
+    updateView();
+    return;
+  }
+
+  showEmptyPrompt(false);
+  state.hasChecked = true;
   state.allResults = results;
   state.summary = summary;
   if (resetPage) {
     state.visibleLimit = INITIAL_PAGE_SIZE;
     state.expandedLines = new Set();
   }
-  updateLineCounter(summary.total);
   updateView();
 }
 
 function loadExample() {
   window.clearTimeout(debounceTimer);
   textarea.value = EXAMPLE_INPUT;
-  runValidation({ resetPage: true });
+  runValidation({ resetPage: true, explicitTrigger: true });
   announce('Loaded example identifiers.');
 }
 
@@ -188,7 +188,7 @@ function applySuggestedFix(lineNumber, replacement) {
   lines[idx] = replacement;
   textarea.value = lines.join('\n');
   runValidation({ resetPage: false });
-  announce(`Applied suggested fix on line ${lineNumber}: ${replacement}`);
+  announce(`Updated line ${lineNumber} to ${replacement}`);
 }
 
 guideToggleBtn.addEventListener('click', () => {
@@ -200,12 +200,8 @@ guideCloseBtn.addEventListener('click', () => {
   guideToggleBtn.focus();
 });
 
-textarea.addEventListener('scroll', () => {
-  if (lineGutter) lineGutter.scrollTop = textarea.scrollTop;
-});
-
 textarea.addEventListener('input', () => {
-  syncLineGutter();
+  showEmptyPrompt(false);
   window.clearTimeout(debounceTimer);
   debounceTimer = window.setTimeout(() => runValidation({ resetPage: true }), 140);
 });
@@ -214,15 +210,16 @@ textarea.addEventListener('keydown', (event) => {
   if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
     event.preventDefault();
     window.clearTimeout(debounceTimer);
-    runValidation({ resetPage: true });
-    announce(`Checked ${state.summary.total} identifiers.`);
+    runValidation({ resetPage: true, explicitTrigger: true });
   }
 });
 
 checkBtn.addEventListener('click', () => {
   window.clearTimeout(debounceTimer);
-  runValidation({ resetPage: true });
-  announce(`Checked ${state.summary.total} identifiers: ${state.summary.valid} valid, ${state.summary.invalid} invalid.`);
+  runValidation({ resetPage: true, explicitTrigger: true });
+  if (state.summary.total > 0) {
+    announce(`Checked ${state.summary.total} numbers: ${state.summary.valid} valid, ${state.summary.invalid} invalid.`);
+  }
 });
 
 exampleBtn.addEventListener('click', loadExample);
@@ -231,29 +228,18 @@ clearBtn.addEventListener('click', () => {
   window.clearTimeout(debounceTimer);
   textarea.value = '';
   searchInput.value = '';
+  state.hasChecked = false;
+  state.allResults = [];
+  state.summary = { total: 0, valid: 0, invalid: 0, warnings: 0, duplicates: 0 };
   state.filterMode = 'all';
   state.searchQuery = '';
-  for (const btn of filterButtons) {
-    const active = btn.dataset.filter === 'all';
-    btn.classList.toggle('is-active', active);
-    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
-  }
-  runValidation({ resetPage: true });
+  state.visibleLimit = INITIAL_PAGE_SIZE;
+  state.expandedLines = new Set();
+  showEmptyPrompt(false);
+  updateView();
   textarea.focus();
   announce('Cleared input and results.');
 });
-
-for (const btn of filterButtons) {
-  btn.addEventListener('click', () => {
-    setFilterMode(btn.dataset.filter);
-  });
-}
-
-for (const card of summaryFilterCards) {
-  card.addEventListener('click', () => {
-    setFilterMode(card.dataset.summaryFilter);
-  });
-}
 
 searchInput.addEventListener('input', () => {
   state.searchQuery = searchInput.value;
@@ -262,12 +248,6 @@ searchInput.addEventListener('input', () => {
 });
 
 resultsRegion.addEventListener('click', (event) => {
-  const sampleBtn = event.target.closest('button[data-load-sample]');
-  if (sampleBtn) {
-    loadExample();
-    return;
-  }
-
   const fixBtn = event.target.closest('button[data-apply-fix-line]');
   if (fixBtn) {
     const lineNum = Number(fixBtn.dataset.applyFixLine);
@@ -313,12 +293,11 @@ copyBtn.addEventListener('click', async () => {
 
   try {
     await navigator.clipboard.writeText(lines.join('\n'));
-    const labelSpan = copyBtn.querySelector('.btn-label') || copyBtn;
-    const prev = labelSpan.textContent;
-    labelSpan.textContent = 'Copied!';
-    announce(`Copied ${filtered.length} rows to clipboard.`);
+    const prev = copyBtn.textContent;
+    copyBtn.textContent = 'Copied';
+    announce(`Copied ${filtered.length} rows.`);
     window.setTimeout(() => {
-      labelSpan.textContent = prev;
+      copyBtn.textContent = prev;
     }, 1500);
   } catch {
     announce('Clipboard permission denied. Use Download CSV instead.');
@@ -341,6 +320,5 @@ csvBtn.addEventListener('click', () => {
   announce(`Downloaded CSV with ${filtered.length} rows.`);
 });
 
-// Initialize empty view on load
-syncLineGutter();
+// Initialize clean first-screen state (no summary or results before checking)
 updateView();
